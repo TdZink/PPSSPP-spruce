@@ -101,6 +101,22 @@ jobs:
             --shallow-submodules \
             https://github.com/hrydgard/ppsspp.git \
             /tmp/ppsspp
+      
+      - name: Inspect Vulkan SDL3 window detection
+        run: |
+          cd /tmp/ppsspp
+
+          echo "=== WINDOW SYSTEM ERROR ==="
+          grep -R -n -B 80 -A 80 \
+            "Unable to determine Vulkan window system" \
+            SDL Common
+
+          echo "=== VULKAN DISPLAY SUPPORT ==="
+          grep -R -n "USE_VULKAN_DISPLAY_KHR" \
+            SDL Common
+
+          echo "=== KMSDRM SUPPORT ==="
+          grep -R -ni "kmsdrm" SDL Common || true
 
       - name: Disable SDL3_ttf requirement
         run: |
