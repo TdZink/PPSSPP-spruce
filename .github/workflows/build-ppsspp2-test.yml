@@ -101,42 +101,42 @@ jobs:
             --shallow-submodules \
             https://github.com/hrydgard/ppsspp.git \
             /tmp/ppsspp
-      
-      
-      - name: Inspect Vulkan direct display support
+            
+      - name: Patch Vulkan KMSDRM support
         run: |
           cd /tmp/ppsspp
 
-          echo "=== SDL WINDOW DETECTION ==="
-          cat SDL/SDLUtil.cpp
+          python3 - <<'PY'
+          from pathlib import Path
 
-          echo "=== WINDOW SYSTEM ENUMS ==="
-          git grep -n "WINDOWSYSTEM_" -- Common SDL || true
+          p = Path("SDL/SDLUtil.cpp")
+          s = p.read_text()
 
-          echo "=== DIRECT DISPLAY SUPPORT ==="
-          git grep -n "VK_KHR_display" || true
+          old = "\t_dbg_assert_(window);"
 
-          echo "=== DISPLAY SURFACE CREATION ==="
-          git grep -n "vkCreateDisplayPlaneSurfaceKHR" || true
+          new = """\t_dbg_assert_(window);
 
-          echo "=== VULKAN DISPLAY BUILD FLAGS ==="
-          git grep -n "USE_VULKAN_DISPLAY_KHR" || true
+          // Direct Vulkan display support for KMSDRM.
+          const char *driver = SDL_GetCurrentVideoDriver();
 
-          echo "=== KMSDRM REFERENCES ==="
-          git grep -ni "kmsdrm" || true
+          if (driver && SDL_strcmp(driver, "kmsdrm") == 0) {
+              desc->winsys = WINDOWSYSTEM_DISPLAY;
+              desc->data1 = nullptr;
+              desc->data2 = window;
+              SDL_Log("Using direct Vulkan display for KMSDRM");
+              return true;
+          }
+          """
 
-          echo "=== WINDOW DETECTION CALLERS ==="
-          git grep -n -B 20 -A 30 \
-            "DetermineVulkanWindowSystem" || true
+          assert s.count(old) == 1, "Patch location not found"
 
-          echo "=== WINDOW DESCRIPTION ==="
-          git grep -n -A 30 "struct WindowDesc" || true
+          p.write_text(s.replace(old, new, 1))
 
-          echo "=== FBDEV SUPPORT ==="
-          git grep -n "USING_FBDEV" || true
+          print("KMSDRM Vulkan patch applied successfully")
+          PY
 
-          echo "=== INSPECTION COMPLETE ==="
-
+          echo "=== PATCH DIFF ==="
+          git diff -- SDL/SDLUtil.cpp
 
       - name: Disable SDL3_ttf requirement
         run: |
@@ -227,5 +227,5 @@ jobs:
       - name: Upload experimental build
         uses: actions/upload-artifact@v4
         with:
-          name: PPSSPP-2.0-SmartProS
+          name: PPSSPP-2.0-SmartProS-Vulkan-Test
           path: /tmp/output/
