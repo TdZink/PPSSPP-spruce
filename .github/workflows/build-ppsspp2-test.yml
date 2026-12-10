@@ -202,43 +202,144 @@ jobs:
           git diff -- SDL/SDLMain.cpp SDL/SDLJoystick.cpp Core/Config.cpp
 
 
-      - name: Inspect Spruce signal integration
+      
+      - name: Apply Spruce signal compatibility patches
         run: |
           cd /tmp/ppsspp
 
-          echo "=== SIGNAL REGISTRATION ==="
-          sed -n '2080,2140p' SDL/SDLMain.cpp
+          python3 - <<'PY'
+          from pathlib import Path
 
-          echo "=== VULKAN AND OPENGL MAIN LOOPS ==="
-          sed -n '2540,2710p' SDL/SDLMain.cpp
+          p = Path("SDL/SDLMain.cpp")
+          s = p.read_text()
 
-          echo "=== RESTART AND SHUTDOWN ==="
-          tail -n 180 SDL/SDLMain.cpp
+          def replace_once(old, new, description):
+              global s
+              assert s.count(old) == 1, \
+                  f"Patch location not found: {description}"
+              s = s.replace(old, new, 1)
+              print(f"PASS: {description}")
 
-          echo "=== SAVE STATE HEADER ==="
-          cat Core/SaveState.h
+          # PATCH 1: Save state includes
+          replace_once(
+              '#include "Core/System.h"',
+              '''#ifdef Status
+          #undef Status
+          #endif
+          #include "Core/SaveState.h"
+          #include "Core/ELF/ParamSFO.h"
+          #include "Core/System.h"''',
+              "Save state includes"
+          )
 
-          echo "=== SAVE SLOT USAGE ==="
-          grep -Rn 'SaveState::SaveSlot(' UI/ Core/ SDL/ | head -n 60
+          # PATCH 2: Signal flags and handlers
+          replace_once(
+              "static bool g_QuitRequested = false;\n"
+              "static bool g_RestartRequested = false;",
+              """static std::atomic<bool> g_QuitRequested{false};
+          static bool g_RestartRequested = false;
 
-          echo "=== GAME PREFIX USAGE ==="
-          grep -Rn 'GetGamePrefix' UI/ Core/ SDL/ | head -n 60
+          static_assert(std::atomic<bool>::is_always_lock_free,
+              "Signal flags must be lock-free");
 
-          echo "=== GAME RUNNING STATE ==="
-          grep -nE 'PSP_IsInited|GetUIState|UISTATE_INGAME' Core/System.h Core/Core.h
+          static std::atomic<bool> g_spruceSaveAndQuit{false};
+          static std::atomic<bool> g_sprucePauseMenu{false};
+          static bool g_spruceSavePending = false;
 
-          echo "=== ORIGINAL SPRUCE SIGNAL PATCHES ==="
-          git clone --depth 1 \
-            https://github.com/spruceUI/PPSSPP-spruce.git \
-            /tmp/spruce-reference
+          static void SpruceSaveAndQuitHandler(int) {
+              g_spruceSaveAndQuit.store(true, std::memory_order_relaxed);
+          }
 
-          find /tmp/spruce-reference \
-            -name 'sigusr1-save-and-quit.py' \
-            -o -name 'sigusr2-toggle-pause-menu.py' |
-          while read -r patch; do
-              echo "=== $patch ==="
-              cat "$patch"
-          done
+          static void SprucePauseMenuHandler(int) {
+              g_sprucePauseMenu.store(true, std::memory_order_relaxed);
+          }
+
+          static void ProcessSpruceSignals() {
+              if (g_spruceSaveAndQuit.exchange(false)) {
+                  if (!g_spruceSavePending) {
+                      if (PSP_IsInited() &&
+                          (GetUIState() == UISTATE_INGAME ||
+                           GetUIState() == UISTATE_PAUSEMENU)) {
+
+                          g_spruceSavePending = true;
+                          fprintf(stderr, "Spruce: Save and quit requested\\n");
+
+                          SaveState::SaveSlot(
+                              SaveState::GetGamePrefix(g_paramSFO),
+                              g_Config.iCurrentStateSlot,
+                              [](SaveState::Status status,
+                                 std::string_view,
+                                 std::string_view) {
+                                  g_spruceSavePending = false;
+
+                                  if (status == SaveState::Status::SUCCESS) {
+                                      fprintf(stderr,
+                                          "Spruce: Save completed, exiting\\n");
+                                      g_QuitRequested = true;
+                                  } else {
+                                      fprintf(stderr,
+                                          "Spruce: Save not successful, staying open\\n");
+                                  }
+                              });
+                      } else {
+                          g_QuitRequested = true;
+                      }
+                  }
+              }
+
+              if (g_sprucePauseMenu.exchange(false)) {
+                  if (!g_spruceSavePending) {
+                      fprintf(stderr, "Spruce: Pause menu requested\\n");
+                      System_PostUIMessage(UIMessage::REQUEST_GAME_PAUSE);
+                  }
+              }
+          }
+          """,
+              "Signal handlers and save completion callback"
+          )
+
+          # PATCH 3: Register SIGUSR1 and SIGUSR2
+          replace_once(
+              '\t\tperror("Unable to ignore SIGPIPE");\n\t}',
+              '''\t\tperror("Unable to ignore SIGPIPE");
+          \t}
+
+          \tstruct sigaction spruceAction = {};
+          \tsigemptyset(&spruceAction.sa_mask);
+          \tspruceAction.sa_flags = SA_RESTART;
+
+          \tspruceAction.sa_handler = SpruceSaveAndQuitHandler;
+          \tif (sigaction(SIGUSR1, &spruceAction, nullptr) != 0)
+          \t\tperror("Spruce SIGUSR1 registration failed");
+
+          \tspruceAction.sa_handler = SprucePauseMenuHandler;
+          \tif (sigaction(SIGUSR2, &spruceAction, nullptr) != 0)
+          \t\tperror("Spruce SIGUSR2 registration failed");''',
+              "Signal registration"
+          )
+
+          # PATCH 4: Process requests on emulation thread
+          old = "NativeFrame(graphicsContext);"
+
+          assert s.count(old) == 2, \
+              "Expected two emulation frame callbacks"
+
+          s = s.replace(
+              old,
+              "ProcessSpruceSignals();\n"
+              "\t\t\t\tNativeFrame(graphicsContext);"
+          )
+
+          print("PASS: Vulkan and OpenGL signal processing")
+
+          p.write_text(s)
+
+          print("All Spruce signal patches applied")
+          PY
+
+          echo "=== SIGNAL PATCH DIFF ==="
+          git diff -- SDL/SDLMain.cpp
+
 
 
       - name: Disable SDL3_ttf requirement
@@ -330,5 +431,5 @@ jobs:
       - name: Upload experimental build
         uses: actions/upload-artifact@v4
         with:
-          name: PPSSPP-2.0-SmartProS-Integration-Test
+          name: PPSSPP-2.0-SmartProS-Signals-Test
           path: /tmp/output/
