@@ -57,6 +57,7 @@ jobs:
             -DSDL_EXAMPLES=OFF \
             -DSDL_WAYLAND=OFF \
             -DSDL_X11=OFF \
+            -DSDL_UNIX_CONSOLE_BUILD=ON \
             -DSDL_KMSDRM=ON \
             -DSDL_OPENGL=OFF \
             -DSDL_OPENGLES=ON \
