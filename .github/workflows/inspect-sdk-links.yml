@@ -1,0 +1,45 @@
+
+name: Inspect SDK Development Links
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download sdk-toolchains \
+            --repo spruceUI/PPSSPP-spruce \
+            -p "sdk_tg5050_linux_v1.0.0.tgz" \
+            -D /tmp
+
+      - name: Extract SDK
+        run: |
+          mkdir -p /tmp/sdk
+          tar -xzf /tmp/sdk_tg5050_linux_v1.0.0.tgz \
+            -C /tmp/sdk --strip-components=1
+
+      - name: Inspect development files
+        run: |
+          SYS=/tmp/sdk/host/aarch64-buildroot-linux-gnu/sysroot
+
+          echo "=== DEVELOPMENT LIBRARIES ==="
+          for lib in drm gbm EGL GLESv2 vulkan udev input; do
+            echo "--- $lib ---"
+            ls -la "$SYS/usr/lib"/lib"$lib".so* 2>/dev/null || true
+          done
+
+          echo "=== CMAKE CONFIGURATION ==="
+          find "$SYS/usr" -iname '*cmake*' \
+            -o -iname '*config.cmake' \
+            | head -40
+
+          echo "=== COMPILER ==="
+          /tmp/sdk/host/opt/ext-toolchain/bin/aarch64-none-linux-gnu-gcc --version
