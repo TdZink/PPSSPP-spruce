@@ -1,0 +1,181 @@
+
+name: Build PPSSPP 2.0 Smart Pro S Experimental
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download sdk-toolchains \
+            --repo spruceUI/PPSSPP-spruce \
+            -p "sdk_tg5050_linux_v1.0.0.tgz" \
+            -D /tmp
+
+      - name: Extract SDK
+        run: |
+          mkdir -p /tmp/sdk
+          tar -xzf /tmp/sdk_tg5050_linux_v1.0.0.tgz \
+            -C /tmp/sdk --strip-components=1
+
+      - name: Create toolchain
+        run: |
+          cat > /tmp/tsps-toolchain.cmake <<'EOF'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+
+          set(SDK /tmp/sdk/host)
+          set(TOOL ${SDK}/opt/ext-toolchain/bin)
+          set(SYS ${SDK}/aarch64-buildroot-linux-gnu/sysroot)
+
+          set(CMAKE_C_COMPILER ${TOOL}/aarch64-none-linux-gnu-gcc)
+          set(CMAKE_CXX_COMPILER ${TOOL}/aarch64-none-linux-gnu-g++)
+
+          set(CMAKE_SYSROOT ${SYS})
+          set(CMAKE_FIND_ROOT_PATH ${SYS})
+
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+          set(PKG_CONFIG_EXECUTABLE /usr/bin/pkg-config)
+          set(ENV{PKG_CONFIG_SYSROOT_DIR} "${SYS}")
+          set(ENV{PKG_CONFIG_LIBDIR} "${SYS}/usr/lib/pkgconfig")
+          EOF
+
+      - name: Download SDL3
+        run: |
+          git clone --depth 1 \
+            --branch release-3.2.0 \
+            https://github.com/libsdl-org/SDL.git \
+            /tmp/SDL
+
+      - name: Configure SDL3
+        run: |
+          cmake -S /tmp/SDL -B /tmp/SDL/build \
+            -DCMAKE_TOOLCHAIN_FILE=/tmp/tsps-toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DSDL_INSTALL=ON \
+            -DSDL_SHARED=OFF \
+            -DSDL_STATIC=ON \
+            -DSDL_TESTS=OFF \
+            -DSDL_EXAMPLES=OFF \
+            -DSDL_WAYLAND=OFF \
+            -DSDL_X11=OFF \
+            -DSDL_UNIX_CONSOLE_BUILD=ON \
+            -DSDL_KMSDRM=ON \
+            -DSDL_OPENGL=OFF \
+            -DSDL_OPENGLES=ON \
+            -DSDL_VULKAN=ON \
+            -DSDL_ALSA=ON \
+            -DSDL_PULSEAUDIO=OFF
+
+      - name: Build and install SDL3
+        run: |
+          cmake --build /tmp/SDL/build --parallel 2
+
+          SYS=/tmp/sdk/host/aarch64-buildroot-linux-gnu/sysroot
+
+          DESTDIR="$SYS" cmake --install /tmp/SDL/build
+
+          echo "=== Installed SDL3 files ==="
+          find "$SYS/usr" -iname '*SDL3*'
+
+      - name: Download PPSSPP 2.0
+        run: |
+          git clone --depth 1 \
+            --branch v2.0 \
+            --recurse-submodules \
+            --shallow-submodules \
+            https://github.com/hrydgard/ppsspp.git \
+            /tmp/ppsspp
+
+      - name: Disable SDL3_ttf requirement
+        run: |
+          cd /tmp/ppsspp
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("CMakeLists.txt")
+          s = p.read_text()
+
+          old = "if(SDL_LIB_TARGET AND NOT USE_LIBNX AND NOT MACOSX)"
+          new = "if(FALSE)"
+
+          assert s.count(old) == 1, "SDL3_ttf block not found"
+
+          p.write_text(s.replace(old, new, 1))
+
+          print("Disabled SDL3_ttf for experimental build")
+          PY
+
+      - name: Configure PPSSPP 2.0
+        run: |
+          SYS=/tmp/sdk/host/aarch64-buildroot-linux-gnu/sysroot
+
+          cmake -S /tmp/ppsspp -B /tmp/ppsspp/build \
+            -DCMAKE_TOOLCHAIN_FILE=/tmp/tsps-toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SYS/usr" \
+            -DCMAKE_C_FLAGS="-O3 -mcpu=cortex-a55" \
+            -DCMAKE_CXX_FLAGS="-O3 -mcpu=cortex-a55" \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,--copy-dt-needed-entries" \
+            -DUSING_GLES2=ON \
+            -DUSING_EGL=OFF \
+            -DUSING_FBDEV=ON \
+            -DPPSSPP_NO_X11=ON \
+            -DVULKAN=ON \
+            -DUSE_VULKAN_DISPLAY_KHR=ON \
+            -DUSING_X11_VULKAN=OFF \
+            -DUSE_WAYLAND_WSI=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DUSE_SYSTEM_LIBPNG=OFF \
+            -DUSE_SYSTEM_FFMPEG=OFF \
+            -DUSE_DISCORD=OFF \
+            -DUSE_MINIUPNPC=OFF \
+            -DHEADLESS=OFF \
+            -DHEADLESS_CROSS=OFF \
+            -DUNITTEST=OFF \
+            -DATLAS_TOOL=OFF \
+            -DCMAKE_DISABLE_FIND_PACKAGE_X11=ON
+
+      - name: Build PPSSPP 2.0
+        run: |
+          cd /tmp/ppsspp/build
+
+          find . -name flags.make \
+            -exec sed -i 's|-isystem |-I|g' {} +
+
+          cmake --build . \
+            --target PPSSPPSDL \
+            --parallel 2
+
+      - name: Package PPSSPP
+        run: |
+          mkdir -p /tmp/output
+
+          cp /tmp/ppsspp/build/PPSSPPSDL \
+            /tmp/output/PPSSPPSDL_SmartProS
+
+          cp -r /tmp/ppsspp/assets /tmp/output/assets
+
+          file /tmp/output/PPSSPPSDL_SmartProS
+
+      - name: Upload experimental build
+        uses: actions/upload-artifact@v4
+        with:
+          name: PPSSPP-2.0-SmartProS
+          path: /tmp/output/
