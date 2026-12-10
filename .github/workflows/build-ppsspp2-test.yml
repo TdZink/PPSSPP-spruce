@@ -138,6 +138,38 @@ jobs:
           echo "=== PATCH DIFF ==="
           git diff -- SDL/SDLUtil.cpp
 
+      
+      - name: Inspect Spruce patch compatibility
+        run: |
+          cd /tmp/ppsspp
+
+          echo "=== SIGNAL HANDLING ==="
+          grep -nE 'SIGPIPE|SIGUSR1|SIGUSR2|signal\(|sigaction' SDL/SDLMain.cpp || true
+
+          echo "=== MAIN LOOPS ==="
+          grep -nE 'g_QuitRequested|while \(' SDL/SDLMain.cpp || true
+
+          echo "=== CURSOR HANDLING ==="
+          grep -nE 'UpdateSDLCursor|SDL_ShowCursor|SDL_HideCursor' SDL/*.cpp || true
+
+          echo "=== FULLSCREEN ==="
+          grep -nE 'SDL_WINDOW_FULLSCREEN|SDL_SetWindowFullscreen' SDL/*.cpp || true
+
+          echo "=== CONTROLLER GUIDE BUTTON ==="
+          grep -RnE 'SDL_GAMEPAD_BUTTON_GUIDE|NKCODE_BACK' SDL/ || true
+
+          echo "=== SAVE STATE API ==="
+          grep -nE 'SaveSlot|Save\(' Core/SaveState.h || true
+
+          echo "=== PAUSE MENU ==="
+          grep -Rn 'REQUEST_GAME_PAUSE' SDL/ Common/ UI/ || true
+
+          echo "=== SECONDARY INSTANCE AUDIO ==="
+          grep -n -B 10 -A 10 'PPSSPP_ID' Core/Config.cpp || true
+
+          echo "=== SDL MAIN INCLUDES ==="
+          head -n 150 SDL/SDLMain.cpp
+
       - name: Disable SDL3_ttf requirement
         run: |
           cd /tmp/ppsspp
