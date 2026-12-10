@@ -1,0 +1,31 @@
+
+name: Inspect Smart Pro S SDK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download sdk-toolchains \
+            --repo spruceUI/PPSSPP-spruce \
+            -p "sdk_tg5050_linux_v1.0.0.tgz" \
+            -D /tmp
+
+      - name: Check for SDL3
+        run: |
+          echo "=== SDL3 FILES ==="
+          tar -tzf /tmp/sdk_tg5050_linux_v1.0.0.tgz \
+            | grep -Ei 'SDL3|libSDL3|sdl3.*\.pc' || true
+
+          echo "=== SDL2 FILES ==="
+          tar -tzf /tmp/sdk_tg5050_linux_v1.0.0.tgz \
+            | grep -Ei 'SDL2|libSDL2' | head -30 || true
