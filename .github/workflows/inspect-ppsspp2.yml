@@ -11,6 +11,8 @@ jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download PPSSPP 2.0
         run: |
           git clone --depth 1 --branch v2.0 \
@@ -21,17 +23,25 @@ jobs:
         run: |
           cd /tmp/ppsspp
 
-          echo "=== CMAKE AND SDL REQUIREMENTS ==="
-          grep -inE 'cmake_minimum|SDL2|SDL3|CXX_STANDARD|C_STANDARD' CMakeLists.txt || true
+          echo "=== BUILD OPTIONS ==="
+          sed -n '165,210p' CMakeLists.txt
 
-          echo "=== SDL SUBMODULES ==="
-          cat .gitmodules
+          echo "=== SDL3 AND FONT CONFIGURATION ==="
+          sed -n '340,445p' CMakeLists.txt
 
-          echo "=== GRAPHICS OPTIONS ==="
-          grep -inE 'FBDEV|USING_EGL|USING_GLES|VULKAN_DISPLAY|USING_X11|WAYLAND' CMakeLists.txt || true
+          echo "=== SDL FRONTEND CONFIGURATION ==="
+          sed -n '1000,1130p' CMakeLists.txt
 
-          echo "=== SDL CMAKE FILES ==="
-          find . -iname '*sdl*cmake*'
+          echo "=== SDL API REQUIREMENTS ==="
+          grep -RnE 'SDL_VERSION_ATLEAST|SDL_VERSIONNUM' \
+            SDL/ CMakeLists.txt || true
 
-          echo "=== SDL FRONTEND FILES ==="
-          ls -la SDL/
+          echo "=== SPRUCE PATCHES ==="
+          cd "$GITHUB_WORKSPACE"
+
+          for patch in patches/common/*.py patches/tsps/*.py; do
+            [ -f "$patch" ] || continue
+            echo ""
+            echo "=== $patch ==="
+            cat "$patch"
+          done
