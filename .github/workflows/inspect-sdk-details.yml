@@ -1,0 +1,53 @@
+
+name: Inspect Smart Pro S SDK Details
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download sdk-toolchains \
+            --repo spruceUI/PPSSPP-spruce \
+            -p "sdk_tg5050_linux_v1.0.0.tgz" \
+            -D /tmp
+
+      - name: Extract SDK
+        run: |
+          mkdir -p /tmp/sdk
+          tar -xzf /tmp/sdk_tg5050_linux_v1.0.0.tgz \
+            -C /tmp/sdk --strip-components=1
+
+      - name: Check compiler
+        run: |
+          /tmp/sdk/host/opt/ext-toolchain/bin/aarch64-none-linux-gnu-gcc --version
+
+      - name: Check graphics libraries
+        run: |
+          SYS=/tmp/sdk/host/aarch64-buildroot-linux-gnu/sysroot
+
+          echo "=== GRAPHICS HEADERS ==="
+          find "$SYS/usr/include" -maxdepth 3 -type f \
+            | grep -Ei 'EGL|GLES|vulkan|gbm|drm|udev|input' \
+            | head -60 || true
+
+          echo "=== GRAPHICS LIBRARIES ==="
+          find "$SYS/usr/lib" -maxdepth 2 -type f \
+            | grep -Ei 'lib(EGL|GLES|vulkan|gbm|drm|udev|input)' \
+            | head -60 || true
+
+          echo "=== PKG CONFIG FILES ==="
+          find "$SYS/usr" -name '*.pc' \
+            | grep -Ei 'egl|gles|vulkan|gbm|drm|udev|input|sdl' \
+            || true
+
+          echo "=== SDL2 CONFIGURATION ==="
+          find "$SYS/usr" -name 'sdl2.pc' -exec cat {} \; || true
