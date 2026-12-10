@@ -102,21 +102,41 @@ jobs:
             https://github.com/hrydgard/ppsspp.git \
             /tmp/ppsspp
       
-      - name: Inspect Vulkan SDL3 window detection
+      
+      - name: Inspect Vulkan direct display support
         run: |
           cd /tmp/ppsspp
 
-          echo "=== WINDOW SYSTEM ERROR ==="
-          grep -R -n -B 80 -A 80 \
-            "Unable to determine Vulkan window system" \
-            SDL Common
+          echo "=== SDL WINDOW DETECTION ==="
+          cat SDL/SDLUtil.cpp
 
-          echo "=== VULKAN DISPLAY SUPPORT ==="
-          grep -R -n "USE_VULKAN_DISPLAY_KHR" \
-            SDL Common
+          echo "=== WINDOW SYSTEM ENUMS ==="
+          git grep -n "WINDOWSYSTEM_" -- Common SDL || true
 
-          echo "=== KMSDRM SUPPORT ==="
-          grep -R -ni "kmsdrm" SDL Common || true
+          echo "=== DIRECT DISPLAY SUPPORT ==="
+          git grep -n "VK_KHR_display" || true
+
+          echo "=== DISPLAY SURFACE CREATION ==="
+          git grep -n "vkCreateDisplayPlaneSurfaceKHR" || true
+
+          echo "=== VULKAN DISPLAY BUILD FLAGS ==="
+          git grep -n "USE_VULKAN_DISPLAY_KHR" || true
+
+          echo "=== KMSDRM REFERENCES ==="
+          git grep -ni "kmsdrm" || true
+
+          echo "=== WINDOW DETECTION CALLERS ==="
+          git grep -n -B 20 -A 30 \
+            "DetermineVulkanWindowSystem" || true
+
+          echo "=== WINDOW DESCRIPTION ==="
+          git grep -n -A 30 "struct WindowDesc" || true
+
+          echo "=== FBDEV SUPPORT ==="
+          git grep -n "USING_FBDEV" || true
+
+          echo "=== INSPECTION COMPLETE ==="
+
 
       - name: Disable SDL3_ttf requirement
         run: |
