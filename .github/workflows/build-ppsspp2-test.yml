@@ -174,6 +174,20 @@ jobs:
 
           file /tmp/output/PPSSPPSDL_SmartProS
 
+          
+          echo "=== REQUIRED SHARED LIBRARIES ==="
+          readelf -d /tmp/output/PPSSPPSDL_SmartProS | grep NEEDED
+
+          echo "=== REQUIRED GLIBC VERSIONS ==="
+          readelf --version-info /tmp/output/PPSSPPSDL_SmartProS | grep -oE 'GLIBC_[0-9.]+' | sort -Vu
+
+          echo "=== REQUIRED GLIBCXX VERSIONS ==="
+          readelf --version-info /tmp/output/PPSSPPSDL_SmartProS | grep -oE 'GLIBCXX_[0-9.]+' | sort -Vu
+
+          echo "=== EXECUTABLE SIZE ==="
+          ls -lh /tmp/output/PPSSPPSDL_SmartProS
+
+
       - name: Upload experimental build
         uses: actions/upload-artifact@v4
         with:
