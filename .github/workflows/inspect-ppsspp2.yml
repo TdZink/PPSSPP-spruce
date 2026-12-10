@@ -1,0 +1,37 @@
+
+name: Inspect PPSSPP 2.0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download PPSSPP 2.0
+        run: |
+          git clone --depth 1 --branch v2.0 \
+            https://github.com/hrydgard/ppsspp.git \
+            /tmp/ppsspp
+
+      - name: Inspect build requirements
+        run: |
+          cd /tmp/ppsspp
+
+          echo "=== CMAKE AND SDL REQUIREMENTS ==="
+          grep -inE 'cmake_minimum|SDL2|SDL3|CXX_STANDARD|C_STANDARD' CMakeLists.txt || true
+
+          echo "=== SDL SUBMODULES ==="
+          cat .gitmodules
+
+          echo "=== GRAPHICS OPTIONS ==="
+          grep -inE 'FBDEV|USING_EGL|USING_GLES|VULKAN_DISPLAY|USING_X11|WAYLAND' CMakeLists.txt || true
+
+          echo "=== SDL CMAKE FILES ==="
+          find . -iname '*sdl*cmake*'
+
+          echo "=== SDL FRONTEND FILES ==="
+          ls -la SDL/
