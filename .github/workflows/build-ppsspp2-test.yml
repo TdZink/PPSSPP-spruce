@@ -139,36 +139,107 @@ jobs:
           git diff -- SDL/SDLUtil.cpp
 
       
-      - name: Inspect Spruce patch compatibility
+      
+      - name: Apply Spruce SDL3 compatibility patches
         run: |
           cd /tmp/ppsspp
 
-          echo "=== SIGNAL HANDLING ==="
-          grep -nE 'SIGPIPE|SIGUSR1|SIGUSR2|signal\(|sigaction' SDL/SDLMain.cpp || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-          echo "=== MAIN LOOPS ==="
-          grep -nE 'g_QuitRequested|while \(' SDL/SDLMain.cpp || true
+          # PATCH 1: Always hide mouse cursor
+          p = Path("SDL/SDLMain.cpp")
+          s = p.read_text()
 
-          echo "=== CURSOR HANDLING ==="
-          grep -nE 'UpdateSDLCursor|SDL_ShowCursor|SDL_HideCursor' SDL/*.cpp || true
+          old = "void UpdateSDLCursor() {"
+          new = """void UpdateSDLCursor() {
+              SDL_HideCursor();
+              return;
+          """
 
-          echo "=== FULLSCREEN ==="
-          grep -nE 'SDL_WINDOW_FULLSCREEN|SDL_SetWindowFullscreen' SDL/*.cpp || true
+          assert s.count(old) == 1, "Cursor patch location not found"
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          print("PASS: Hide cursor")
 
-          echo "=== CONTROLLER GUIDE BUTTON ==="
-          grep -RnE 'SDL_GAMEPAD_BUTTON_GUIDE|NKCODE_BACK' SDL/ || true
+          # PATCH 2: Disable guide button pause mapping
+          p = Path("SDL/SDLJoystick.cpp")
+          s = p.read_text()
 
-          echo "=== SAVE STATE API ==="
-          grep -nE 'SaveSlot|Save\(' Core/SaveState.h || true
+          pattern = r"(case SDL_GAMEPAD_BUTTON_GUIDE:\s*)return NKCODE_BACK;"
 
-          echo "=== PAUSE MENU ==="
-          grep -Rn 'REQUEST_GAME_PAUSE' SDL/ Common/ UI/ || true
+          s, count = re.subn(
+              pattern,
+              r"\1return NKCODE_UNKNOWN;",
+              s
+          )
 
-          echo "=== SECONDARY INSTANCE AUDIO ==="
-          grep -n -B 10 -A 10 'PPSSPP_ID' Core/Config.cpp || true
+          assert count == 1, "Guide button patch location not found"
+          p.write_text(s)
+          print("PASS: Remap guide button")
 
-          echo "=== SDL MAIN INCLUDES ==="
-          head -n 150 SDL/SDLMain.cpp
+          # PATCH 3: Do not mute secondary instances
+          p = Path("Core/Config.cpp")
+          s = p.read_text()
+
+          pattern = r"(?m)^[ \t]*if \(PPSSPP_ID > 1\) \{[^{}]*\}"
+
+          s, count = re.subn(
+              pattern,
+              "",
+              s
+          )
+
+          assert count == 1, "Secondary audio patch location not found"
+          p.write_text(s)
+          print("PASS: No mute secondary")
+
+          print("All initial Spruce patches applied")
+          PY
+
+          echo "=== PATCH DIFF ==="
+          git diff -- SDL/SDLMain.cpp SDL/SDLJoystick.cpp Core/Config.cpp
+
+
+      - name: Inspect Spruce signal integration
+        run: |
+          cd /tmp/ppsspp
+
+          echo "=== SIGNAL REGISTRATION ==="
+          sed -n '2080,2140p' SDL/SDLMain.cpp
+
+          echo "=== VULKAN AND OPENGL MAIN LOOPS ==="
+          sed -n '2540,2710p' SDL/SDLMain.cpp
+
+          echo "=== RESTART AND SHUTDOWN ==="
+          tail -n 180 SDL/SDLMain.cpp
+
+          echo "=== SAVE STATE HEADER ==="
+          cat Core/SaveState.h
+
+          echo "=== SAVE SLOT USAGE ==="
+          grep -Rn 'SaveState::SaveSlot(' UI/ Core/ SDL/ | head -n 60
+
+          echo "=== GAME PREFIX USAGE ==="
+          grep -Rn 'GetGamePrefix' UI/ Core/ SDL/ | head -n 60
+
+          echo "=== GAME RUNNING STATE ==="
+          grep -nE 'PSP_IsInited|GetUIState|UISTATE_INGAME' Core/System.h Core/Core.h
+
+          echo "=== ORIGINAL SPRUCE SIGNAL PATCHES ==="
+          git clone --depth 1 \
+            https://github.com/spruceUI/PPSSPP-spruce.git \
+            /tmp/spruce-reference
+
+          find /tmp/spruce-reference \
+            -name 'sigusr1-save-and-quit.py' \
+            -o -name 'sigusr2-toggle-pause-menu.py' |
+          while read -r patch; do
+              echo "=== $patch ==="
+              cat "$patch"
+          done
+
 
       - name: Disable SDL3_ttf requirement
         run: |
@@ -259,5 +330,5 @@ jobs:
       - name: Upload experimental build
         uses: actions/upload-artifact@v4
         with:
-          name: PPSSPP-2.0-SmartProS-Vulkan-Test
+          name: PPSSPP-2.0-SmartProS-Integration-Test
           path: /tmp/output/
