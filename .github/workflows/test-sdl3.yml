@@ -1,0 +1,69 @@
+
+name: Test SDL3 Cross Compile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK
+        run: |
+          gh release download sdk-toolchains \
+            --repo spruceUI/PPSSPP-spruce \
+            -p "sdk_tg5050_linux_v1.0.0.tgz" \
+            -D /tmp
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Extract SDK
+        run: |
+          mkdir -p /tmp/sdk
+          tar -xzf /tmp/sdk_tg5050_linux_v1.0.0.tgz \
+            -C /tmp/sdk --strip-components=1
+
+      - name: Download SDL3 source
+        run: |
+          git clone --depth 1 --branch release-3.2.0 \
+            https://github.com/libsdl-org/SDL.git /tmp/SDL
+
+      - name: Configure SDL3
+        run: |
+          SYS=/tmp/sdk/host/aarch64-buildroot-linux-gnu/sysroot
+          TOOL=/tmp/sdk/host/opt/ext-toolchain/bin
+
+          export PATH="$TOOL:$PATH"
+          export PKG_CONFIG_SYSROOT_DIR="$SYS"
+          export PKG_CONFIG_LIBDIR="$SYS/usr/lib/pkgconfig"
+
+          cmake -S /tmp/SDL -B /tmp/SDL/build \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_C_COMPILER="$TOOL/aarch64-none-linux-gnu-gcc" \
+            -DCMAKE_CXX_COMPILER="$TOOL/aarch64-none-linux-gnu-g++" \
+            -DCMAKE_SYSROOT="$SYS" \
+            -DCMAKE_FIND_ROOT_PATH="$SYS" \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+            -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+            -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
+            -DSDL_SHARED=OFF \
+            -DSDL_STATIC=ON \
+            -DSDL_TESTS=OFF \
+            -DSDL_EXAMPLES=OFF \
+            -DSDL_WAYLAND=OFF \
+            -DSDL_X11=OFF \
+            -DSDL_KMSDRM=ON \
+            -DSDL_OPENGL=OFF \
+            -DSDL_OPENGLES=ON \
+            -DSDL_VULKAN=ON \
+            -DSDL_ALSA=OFF \
+            -DSDL_PULSEAUDIO=OFF
+
+      - name: Build SDL3
+        run: |
+          cmake --build /tmp/SDL/build --parallel 2
